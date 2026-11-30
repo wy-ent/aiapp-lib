@@ -37,7 +37,7 @@ impl AppManifest {
             .map(|d| d.as_secs())
             .unwrap_or(0);
         // Generate a short app_id from a timestamp hash
-        let hash = (now as u64).wrapping_mul(2654435761).to_string();
+        let hash = now.wrapping_mul(2654435761).to_string();
         let app_id = format!("app_{}", &hash[..8.min(hash.len())]);
         Self {
             app_id,

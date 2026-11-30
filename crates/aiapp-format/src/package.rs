@@ -6,7 +6,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::manifest::AppManifest;
-use crate::{MANIFEST_FILE, RESOURCES_DIR, WASM_FILE, WIT_DIR};
+use crate::view::{self, PageSource};
+use crate::{MANIFEST_FILE, PAGES_DIR, RESOURCES_DIR, WASM_FILE, WIT_DIR};
 
 /// Packaging / parsing error.
 #[derive(Debug, thiserror::Error)]
@@ -32,6 +33,10 @@ pub struct AiappPackage {
     pub dir: Option<PathBuf>,
     /// Resource files (relative path → contents).
     pub resources: Vec<(String, Vec<u8>)>,
+    /// View pages parsed from `pages/` (empty when the package has no UI).
+    pub pages: Vec<PageSource>,
+    /// Non-fatal view naming issues (legacy extensions, shadowed duplicates, ...).
+    pub page_warnings: Vec<String>,
 }
 
 impl AiappPackage {
@@ -77,6 +82,16 @@ impl AiappPackage {
             copy_dir(&src_res, &dst_res)?;
         }
 
+        // Package the view sources (UI lives in the package, never in the host).
+        let src_pages = project_dir.join(PAGES_DIR);
+        if src_pages.is_dir() {
+            let dst_pages = aiapp_dir.join(PAGES_DIR);
+            copy_dir(&src_pages, &dst_pages)?;
+            // Import conversion: normalize legacy aliases (`.wxml`/`.wxss`) to `.avml`/`.avss`
+            // inside the packaged copy, keeping the originals for auditability.
+            view::convert_legacy_pages(&dst_pages)?;
+        }
+
         Ok(aiapp_dir)
     }
 
@@ -101,11 +116,23 @@ impl AiappPackage {
             collect_dir(&res_dir, &res_dir, &mut resources)?;
         }
 
+        // View sources: `.avml`/`.avss` are canonical, `.wxml`/`.wxss` parse as aliases.
+        let mut pages = Vec::new();
+        let mut page_warnings = Vec::new();
+        let pages_dir = package_dir.join(PAGES_DIR);
+        if pages_dir.is_dir() {
+            let scan = view::collect_pages(&pages_dir)?;
+            pages = scan.pages;
+            page_warnings = scan.warnings;
+        }
+
         Ok(AiappPackage {
             manifest,
             wasm,
             dir: Some(package_dir.to_path_buf()),
             resources,
+            pages,
+            page_warnings,
         })
     }
 }
@@ -143,4 +170,65 @@ fn collect_dir(root: &Path, dir: &Path, out: &mut Vec<(String, Vec<u8>)>) -> Res
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Build a minimal parsable package with one page using the given markup extension.
+    fn write_package(tag: &str, markup_ext: &str) -> PathBuf {
+        let mut dir = std::env::temp_dir();
+        dir.push(format!("aiapp-pkg-{tag}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join(PAGES_DIR)).unwrap();
+
+        let manifest = AppManifest::new("demo", "minimal", "demo_app");
+        fs::write(dir.join(MANIFEST_FILE), manifest.to_json()).unwrap();
+        fs::write(dir.join(WASM_FILE), b"\0asm\x01\0\0\0").unwrap();
+        fs::write(dir.join(PAGES_DIR).join(format!("index.{markup_ext}")), "<view/>").unwrap();
+        fs::write(dir.join(PAGES_DIR).join("index.avss"), "view{}").unwrap();
+        dir
+    }
+
+    #[test]
+    fn parses_canonical_and_legacy_pages() {
+        for ext in ["avml", "wxml"] {
+            let dir = write_package(&format!("parse-{ext}"), ext);
+            let pkg = AiappPackage::parse(&dir).unwrap();
+            assert_eq!(pkg.pages.len(), 1, "markup ext: {ext}");
+            let page = &pkg.pages[0];
+            assert_eq!(page.route, "index");
+            assert_eq!(page.markup.canonical_name, "index.avml");
+            assert_eq!(page.markup.legacy_alias, ext == "wxml");
+            assert_eq!(page.style.as_ref().unwrap().canonical_name, "index.avss");
+            assert!(pkg.page_warnings.is_empty(), "{:?}", pkg.page_warnings);
+        }
+    }
+
+    #[test]
+    fn package_without_pages_still_parses() {
+        let mut dir = std::env::temp_dir();
+        dir.push(format!("aiapp-pkg-nopages-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let manifest = AppManifest::new("demo", "minimal", "demo_app");
+        fs::write(dir.join(MANIFEST_FILE), manifest.to_json()).unwrap();
+        fs::write(dir.join(WASM_FILE), b"\0asm\x01\0\0\0").unwrap();
+
+        let pkg = AiappPackage::parse(&dir).unwrap();
+        assert!(pkg.pages.is_empty());
+    }
+
+    #[test]
+    fn packaging_copies_and_normalizes_pages() {
+        let project = write_package("pack-wxml", "wxml");
+        let packed = AiappPackage::package(&project).unwrap();
+        assert!(packed.join(PAGES_DIR).join("index.avml").is_file());
+        assert!(packed.join(PAGES_DIR).join("index.wxml").is_file());
+
+        let pkg = AiappPackage::parse(&packed).unwrap();
+        assert_eq!(pkg.pages.len(), 1);
+        assert!(!pkg.pages[0].markup.legacy_alias);
+    }
 }

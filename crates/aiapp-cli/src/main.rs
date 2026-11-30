@@ -7,7 +7,7 @@
 //!
 //! Templates: `aiapp create "description" -t calculator` uses a predefined template.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use anyhow::{Context, Result};
@@ -113,6 +113,41 @@ enum Command {
     /// List available templates
     #[command(name = "templates")]
     ListTemplates,
+    /// Show package info (manifest + view pages with canonical extensions)
+    Info {
+        /// `.aiapp` package directory
+        #[arg(default_value = ".")]
+        pkg: PathBuf,
+    },
+    /// Validate a package (manifest + entry + view markup/style) and locate errors
+    Validate {
+        /// `.aiapp` package directory
+        #[arg(default_value = ".")]
+        pkg: PathBuf,
+    },
+    /// Inspect a `pages/` directory (aiapp view sources) and optionally convert legacy extensions
+    View {
+        /// Package directory or `pages/` directory
+        path: PathBuf,
+        /// Copy legacy `.wxml`/`.wxss` sources to canonical `.avml`/`.avss`
+        #[arg(long)]
+        convert: bool,
+    },
+    /// Validate a `view()` HTML fragment, print the sanitised HTML / semantic tree
+    /// (aiapp-html/1, see docs/spec/html-abi.md)
+    Html {
+        /// Fragment file, or `-` to read stdin
+        file: String,
+        /// Whitelisted external domain for src/href/url() (repeatable)
+        #[arg(long = "domain")]
+        domains: Vec<String>,
+        /// Print the sanitised HTML
+        #[arg(long)]
+        clean: bool,
+        /// Print the semantic tree as JSON
+        #[arg(long)]
+        semantic: bool,
+    },
 }
 
 fn main() -> ExitCode {
@@ -170,6 +205,15 @@ fn main() -> ExitCode {
             cmd_list_templates();
             return ExitCode::SUCCESS;
         }
+        Command::Info { pkg } => cmd_info(&pkg),
+        Command::Validate { pkg } => cmd_validate(&pkg),
+        Command::View { path, convert } => cmd_view(&path, convert),
+        Command::Html {
+            file,
+            domains,
+            clean,
+            semantic,
+        } => cmd_html(&file, &domains, clean, semantic),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -192,7 +236,7 @@ fn cmd_list_templates() {
 }
 
 /// create: generate a MoonBit project (including the aiapp.json manifest).
-fn cmd_create(description: &str, output: &PathBuf, template: &str) -> Result<()> {
+fn cmd_create(description: &str, output: &Path, template: &str) -> Result<()> {
     let config = GenConfig::from_env();
     println!(
         "[1/2] Generating MoonBit project (backend: {}, template: {})...",
@@ -215,7 +259,7 @@ fn cmd_create(description: &str, output: &PathBuf, template: &str) -> Result<()>
 
 /// build: compile to WASM and package as .aiapp.
 fn cmd_build(
-    dir: &PathBuf,
+    dir: &Path,
     target: &str,
     release: bool,
     output: Option<&std::path::Path>,
@@ -249,7 +293,7 @@ fn cmd_build(
 }
 
 /// go: end-to-end description → .aiapp package.
-fn cmd_go(description: &str, output: &PathBuf, template: &str, target: &str) -> Result<()> {
+fn cmd_go(description: &str, output: &Path, template: &str, target: &str) -> Result<()> {
     let config = GenConfig::from_env();
     println!(
         "[1/3] Generating MoonBit project (backend: {}, template: {})...",
@@ -329,6 +373,194 @@ fn cmd_pack(
         }
     }
     Ok(())
+}
+
+/// info: print package info (manifest + view pages with canonical extensions).
+fn cmd_info(pkg: &std::path::Path) -> Result<()> {
+    let package = aiapp_format::AiappPackage::parse(pkg)
+        .with_context(|| format!("Failed to parse package {}", pkg.display()))?;
+    let m = &package.manifest;
+    println!("app: {} ({})", m.name, m.app_id);
+    println!(
+        "  version: {}  category: {}  template: {}",
+        m.version, m.category, m.template
+    );
+    println!("  description: {}", m.description);
+    println!("  host SDK: {}  entry: {}", m.host_sdk_version, m.entry);
+    println!(
+        "  ui: framework={}  orientation={}  layouts={}",
+        if m.ui.framework.is_empty() { "(none)" } else { m.ui.framework.as_str() },
+        m.ui.orientation.as_str(),
+        if m.ui.layouts.is_empty() {
+            "(none)".to_string()
+        } else {
+            m.ui.layouts.keys().cloned().collect::<Vec<_>>().join(", ")
+        }
+    );
+    println!(
+        "  logic: abi={} (transfer: {})  perf: {}",
+        m.logic.abi.as_str(),
+        if m.logic.abi.supports_transfer() { "yes" } else { "no" },
+        m.perf.as_str()
+    );
+    println!(
+        "  capabilities: {}",
+        if m.capabilities.is_empty() {
+            "(none)".to_string()
+        } else {
+            m.capabilities.join(", ")
+        }
+    );
+    println!(
+        "  permissions: {}",
+        if m.permissions.is_empty() {
+            "(none)".to_string()
+        } else {
+            m.permissions.join(", ")
+        }
+    );
+    println!("  WASM: {} bytes", package.wasm.len());
+
+    if package.pages.is_empty() {
+        println!("  view: (no pages/; this package has no UI)");
+    } else {
+        println!(
+            "  view: {} page(s), canonical extensions .avml/.avss",
+            package.pages.len()
+        );
+        for page in &package.pages {
+            let style = page
+                .style
+                .as_ref()
+                .map(|s| format!(" + {}", s.canonical_name))
+                .unwrap_or_default();
+            let alias = if page.markup.legacy_alias {
+                format!("  [legacy {} → normalized]", page.markup.source_name)
+            } else {
+                String::new()
+            };
+            println!("    {:<18} {}{}{}", page.route, page.markup.canonical_name, style, alias);
+        }
+    }
+    for w in &package.page_warnings {
+        println!("  ⚠ {w}");
+    }
+    Ok(())
+}
+
+/// validate: run package validation and print located errors.
+fn cmd_validate(pkg: &std::path::Path) -> Result<()> {
+    let report = aiapp_format::validate_package(pkg);
+    println!(
+        "validate: {}",
+        if report.ok { "passed" } else { "failed" }
+    );
+    for e in &report.errors {
+        println!("  ✗ {e}");
+    }
+    for w in &report.warnings {
+        println!("  ⚠ {w}");
+    }
+    if report.ok {
+        Ok(())
+    } else {
+        anyhow::bail!("application package validation failed")
+    }
+}
+
+/// view: inspect (and optionally convert) a `pages/` directory.
+fn cmd_view(path: &std::path::Path, convert: bool) -> Result<()> {
+    let pages_dir = if path.join(aiapp_format::PAGES_DIR).is_dir() {
+        path.join(aiapp_format::PAGES_DIR)
+    } else {
+        path.to_path_buf()
+    };
+    if !pages_dir.is_dir() {
+        anyhow::bail!("not a pages directory: {}", pages_dir.display());
+    }
+
+    let scan = aiapp_format::view::collect_pages(&pages_dir)
+        .with_context(|| format!("Failed to scan {}", pages_dir.display()))?;
+    println!(
+        "pages: {} ({} page(s), canonical .avml/.avss)",
+        pages_dir.display(),
+        scan.pages.len()
+    );
+    for page in &scan.pages {
+        let style = page
+            .style
+            .as_ref()
+            .map(|s| format!(" + {}", s.canonical_name))
+            .unwrap_or_default();
+        let alias = if page.markup.legacy_alias {
+            format!("  [legacy {}]", page.markup.source_name)
+        } else {
+            String::new()
+        };
+        println!("  {:<18} {}{}{}", page.route, page.markup.canonical_name, style, alias);
+    }
+    for w in &scan.warnings {
+        println!("  ⚠ {w}");
+    }
+
+    if convert {
+        let created = aiapp_format::convert_legacy_pages(&pages_dir)
+            .with_context(|| format!("Failed to convert legacy sources in {}", pages_dir.display()))?;
+        if created.is_empty() {
+            println!("convert: nothing to do");
+        } else {
+            for name in created {
+                println!("convert: pages/{name}");
+            }
+        }
+    }
+    Ok(())
+}
+
+/// html: validate a `view()` fragment against the HTML ABI and inspect its semantic tree.
+fn cmd_html(file: &str, domains: &[String], clean: bool, semantic: bool) -> Result<()> {
+    let source = if file == "-" {
+        let mut buf = String::new();
+        std::io::Read::read_to_string(&mut std::io::stdin(), &mut buf)
+            .context("Failed to read the fragment from stdin")?;
+        buf
+    } else {
+        std::fs::read_to_string(file)
+            .with_context(|| format!("Failed to read the HTML fragment: {file}"))?
+    };
+
+    let policy = aiapp_format::ViewPolicy {
+        allowed_domains: domains.to_vec(),
+        allow_relative: true,
+    };
+    let view = aiapp_format::sanitize_html(&source, &aiapp_format::HtmlLimits::default(), &policy);
+
+    println!(
+        "html: {} ({} bytes, {} nodes, depth {}, {})",
+        if view.ok() { "passed" } else { "failed" },
+        view.bytes,
+        view.nodes,
+        view.depth,
+        if view.truncated { "truncated" } else { "complete" }
+    );
+    for issue in &view.issues {
+        let mark = if issue.blocking { "✗" } else { "⚠" };
+        println!("  {mark} {issue}");
+    }
+    if clean {
+        println!("--- sanitised ---");
+        println!("{}", view.html);
+    }
+    if semantic {
+        println!("--- semantic tree ---");
+        println!("{}", aiapp_format::semantic_json(&view));
+    }
+
+    if view.ok() {
+        Ok(())
+    } else {
+        anyhow::bail!("view fragment violates the aiapp-html/1 allowlist")
+    }
 }
 
 /// Calculate the directory size (bytes).

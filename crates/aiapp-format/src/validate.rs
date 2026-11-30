@@ -2,7 +2,7 @@
 
 use crate::manifest::{permissions, AppManifest};
 use crate::wit::HOST_CAPABILITIES;
-use crate::{MANIFEST_FILE, WASM_FILE};
+use crate::MANIFEST_FILE;
 
 /// Validation report: `ok` is whether everything passed, `errors` is the error list, `warnings` the warnings.
 #[derive(Debug, Clone, Default)]
@@ -43,6 +43,33 @@ pub fn validate_manifest(manifest: &AppManifest) -> ValidationReport {
     }
     if manifest.entry.is_empty() {
         report.push_err("entry must not be empty".into());
+    }
+    // View ABI (docs/spec/html-abi.md): html mode must declare the HTML ABI and a full export table.
+    let names = manifest.exports.names();
+    if names.iter().any(|n| n.is_empty()) {
+        report.push_err("exports.init/action/view must not be empty".into());
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    for name in names {
+        if !name.is_empty() && !seen.insert(name) {
+            report.push_err(format!("duplicate view export name \"{name}\""));
+        }
+    }
+    if manifest.ui.mode.supports_html() && manifest.abi != crate::manifest::ABI_HTML_V1 {
+        report.push_err(format!(
+            "E_ABI: ui.mode={} requires abi=\"{}\" (found \"{}\")",
+            manifest.ui.mode.as_str(),
+            crate::manifest::ABI_HTML_V1,
+            manifest.abi
+        ));
+    }
+    if manifest.ui.mode == crate::manifest::UiMode::Tree {
+        report.warnings.push(
+            "ui.mode=tree: the tree ABI is not finalized yet; only car/OS hosts should call it".into(),
+        );
+    }
+    if manifest.limits.view_bytes == 0 || manifest.limits.state_bytes == 0 {
+        report.push_err("limits.viewBytes / limits.stateBytes must be greater than 0".into());
     }
     let known = known_permissions();
     for p in &manifest.permissions {
@@ -100,5 +127,130 @@ pub fn validate_package(dir: &std::path::Path) -> ValidationReport {
         }
     }
 
+    // View sources: canonical naming is `.avml`/`.avss`; legacy aliases parse but are flagged.
+    let pages_dir = dir.join(crate::PAGES_DIR);
+    if pages_dir.is_dir() {
+        match crate::view::collect_pages(&pages_dir) {
+            Ok(scan) => {
+                report.warnings.extend(scan.warnings);
+                for legacy in &scan.legacy_files {
+                    let canonical = crate::view::canonicalize_file_name(legacy)
+                        .map(|c| c.canonical)
+                        .unwrap_or_else(|| legacy.clone());
+                    report.warnings.push(format!(
+                        "view source `pages/{legacy}` uses a legacy extension; normalize to `pages/{canonical}` on import"
+                    ));
+                }
+                // Parse markup and styles so syntax / subset violations surface here with
+                // file:line:column instead of at render time.
+                for page in &scan.pages {
+                    let markup_path = pages_dir.join(&page.markup.source_name);
+                    match std::fs::read_to_string(&markup_path) {
+                        Ok(source) => {
+                            if let Err(e) = crate::view::avml::parse(&source) {
+                                report.push_err(format!(
+                                    "pages/{}:{}:{}: {} {}",
+                                    page.markup.source_name,
+                                    e.span.line,
+                                    e.span.column,
+                                    e.code,
+                                    e.message
+                                ));
+                            }
+                        }
+                        Err(e) => report.push_err(format!(
+                            "pages/{}: failed to read markup: {e}",
+                            page.markup.source_name
+                        )),
+                    }
+                    if let Some(style) = &page.style {
+                        let style_path = pages_dir.join(&style.source_name);
+                        match std::fs::read_to_string(&style_path) {
+                            Ok(source) => {
+                                match crate::view::avss::parse(&source) {
+                                    Ok(sheet) => report.warnings.extend(
+                                        sheet
+                                            .warnings
+                                            .into_iter()
+                                            .map(|w| format!("pages/{}: {w}", style.source_name)),
+                                    ),
+                                    Err(e) => report.push_err(format!(
+                                        "pages/{}:{}:{}: {} {}",
+                                        style.source_name,
+                                        e.span.line,
+                                        e.span.column,
+                                        e.code,
+                                        e.message
+                                    )),
+                                }
+                            }
+                            Err(e) => report.push_err(format!(
+                                "pages/{}: failed to read style: {e}",
+                                style.source_name
+                            )),
+                        }
+                    }
+                }
+            }
+            Err(e) => report.push_err(format!("failed to scan pages/: {e}")),
+        }
+    }
+
     report
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    fn temp_pkg(tag: &str, markup: &str, style: &str) -> PathBuf {
+        let mut dir = std::env::temp_dir();
+        dir.push(format!("aiapp-validate-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join(crate::PAGES_DIR)).unwrap();
+        let manifest = AppManifest::new("demo", "minimal", "demo_app");
+        std::fs::write(dir.join(crate::MANIFEST_FILE), manifest.to_json()).unwrap();
+        std::fs::write(dir.join(crate::WASM_FILE), b"\0asm\x01\0\0\0").unwrap();
+        std::fs::write(dir.join(crate::PAGES_DIR).join("index.avml"), markup).unwrap();
+        std::fs::write(dir.join(crate::PAGES_DIR).join("index.avss"), style).unwrap();
+        dir
+    }
+
+    #[test]
+    fn clean_package_passes() {
+        let dir = temp_pkg(
+            "clean",
+            "<view class=\"box\"><text>{{title}}</text></view>",
+            ".box { padding: 24rpx; display: flex; }",
+        );
+        let report = validate_package(&dir);
+        assert!(report.ok, "{:?}", report.errors);
+    }
+
+    #[test]
+    fn reports_markup_error_with_location() {
+        let dir = temp_pkg("bad-markup", "<view><text></view>", ".box { display: flex; }");
+        let report = validate_package(&dir);
+        assert!(!report.ok);
+        assert!(
+            report.errors.iter().any(|e| e.contains("pages/index.avml:1:")
+                && e.contains("AVML_MISMATCHED_END_TAG")),
+            "{:?}",
+            report.errors
+        );
+    }
+
+    #[test]
+    fn reports_style_error_with_location() {
+        let dir = temp_pkg("bad-style", "<view class=\"box\"/>", ".box { float: left; }");
+        let report = validate_package(&dir);
+        assert!(!report.ok);
+        assert!(
+            report.errors.iter().any(|e| e.contains("pages/index.avss:1:")
+                && e.contains("AVSS_UNSUPPORTED_PROPERTY")),
+            "{:?}",
+            report.errors
+        );
+    }
 }

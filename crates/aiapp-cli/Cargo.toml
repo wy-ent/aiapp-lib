@@ -12,6 +12,7 @@ path = "src/main.rs"
 
 [dependencies]
 aiapp-build = { path = "../aiapp-build" }
+aiapp-format = { path = "../aiapp-format" }
 aiapp-gen = { path = "../aiapp-gen" }
 aiapp-pack = { path = "../aiapp-pack" }
 anyhow.workspace = true

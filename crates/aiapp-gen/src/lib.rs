@@ -1,32 +1,26 @@
-//! aiapp-gen: generate MoonBit project source from a natural-language description.
+//! aiapp-gen: generation **contract** + local dev mock (open-source side).
 //!
-//! The first stage of the pipeline (community edition). Backends:
-//! - `mock`: local samples, no external service, ideal for offline demos and tests (default);
+//! What lives here:
+//! - the [`pro_client`] HTTP client for the closed-source Pro generation service;
+//! - `templates` / `mock`: offline samples used only as a development fallback;
+//! - project scaffolding utilities (`slugify`, `write_project`).
 //!
-//! Real OpenAI-powered generation belongs to the closed-source **Pro** component
-//! (`pro/crates/aiapp-gen-pro`), which is not distributed with this open-source repo;
-//! the community edition returns a guidance message for the `openai` backend.
+//! What does **not** live here: the prompt DNA, the multi-agent orchestration and the repair
+//! loop. Those are part of the closed-source `aiapp-pro` repository.
 
-pub mod agent;
 pub mod config;
-pub mod gen_client;
 pub mod manifest;
 pub mod mock;
+pub mod pro_client;
 pub mod templates;
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
-pub use agent::{
-    import_skill_zip, Agent, AgentConfig, AgentEngine, Capability, MemoryStore, Message, Mode,
-    MsgRole, RateLimitConfig, Registry, Role, Session, Skill, TokenUsage, TurnResult, UsageMeter,
-    UsageStats, Workflow,
-};
-
 pub use config::{Backend, GenConfig};
-pub use gen_client::{
-    default_system_prompt, generate, generate_with_prompt, generate_with_repair,
-    validate_source, SYSTEM_PROMPT, SYSTEM_PROMPT_VERSION,
+pub use pro_client::{
+    default_system_prompt, generate, generate_with_prompt, generate_with_repair, validate_source,
+    SYSTEM_PROMPT_VERSION,
 };
 pub use manifest::AppManifest;
 pub use templates::TEMPLATES;
@@ -64,8 +58,8 @@ pub fn generate_source(desc: &str, config: &GenConfig, template: &str) -> Result
     }
     match config.backend {
         Backend::Mock => mock::generate(desc),
-        Backend::OpenAi => gen_client::generate(desc, config),
-        Backend::Pro => gen_client::generate(desc, config),
+        Backend::OpenAi => pro_client::generate(desc, config),
+        Backend::Pro => pro_client::generate(desc, config),
     }
 }
 
@@ -90,8 +84,8 @@ pub fn generate_source_with_prompt(
     }
     match config.backend {
         Backend::Mock => mock::generate(desc),
-        Backend::OpenAi => gen_client::generate_with_prompt(desc, config, override_prompt),
-        Backend::Pro => gen_client::generate_with_prompt(desc, config, override_prompt),
+        Backend::OpenAi => pro_client::generate_with_prompt(desc, config, override_prompt),
+        Backend::Pro => pro_client::generate_with_prompt(desc, config, override_prompt),
     }
 }
 
