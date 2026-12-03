@@ -12,7 +12,7 @@ Core library workspace for the aiapp ecosystem — published to crates.io as ind
 
 | Crate | crates.io | Description |
 |-------|-----------|-------------|
-| `aiapp-gen` | — | Generation contract + Pro-service client + local template mock (prompt/orchestration/repair live in closed-source Pro) |
+| `aiapp-gen` | — | Generation contract + subscription-service client + local template mock (prompt/orchestration/repair live in the subscription edition) |
 | `aiapp-build` | — | MoonBit build toolchain: compiles MoonBit sources into WASM bytecode |
 | `aiapp-format` | — | `.aiapp` package format definition: manifest, WIT contract, validation |
 | `aiapp-pack` | — | App packager: generates Tauri, Capacitor, and standalone app projects |

@@ -10,10 +10,10 @@ pub enum Backend {
     Mock,
     /// OpenAI-compatible Chat Completions API.
     OpenAi,
-    /// Closed-source Pro generation service (`aiapp-pro-server`) that calls a
+    /// Subscription generation service that calls a
     /// real LLM engine over an HTTP contract. The community edition does not
     /// ship the real engine with the open-source repo; this backend talks to
-    /// the Pro service.
+    /// the subscription service.
     Pro,
 }
 
@@ -37,11 +37,11 @@ pub struct GenConfig {
     pub api_key: String,
     /// Model name.
     pub model: String,
-    /// Pro service base URL (`AIAPP_PRO_URL`, e.g. `http://127.0.0.1:8090`).
+    /// Subscription service base URL (`AIAPP_PRO_URL`).
     pub pro_url: String,
-    /// Pro service API key (optional, `X-Api-Key` header).
+    /// Subscription service API key (optional, `X-Api-Key` header).
     pub pro_api_key: String,
-    /// Pro service self-healing retry rounds (re-feed the model to regenerate on failure).
+    /// Subscription service self-healing retry rounds (re-feed the model to regenerate on failure).
     pub pro_repair: u32,
 }
 
@@ -54,9 +54,9 @@ impl GenConfig {
     /// | `AIAPP_OPENAI_BASE_URL` | OpenAI-compatible API base URL | `https://api.openai.com/v1` |
     /// | `AIAPP_OPENAI_API_KEY` | OpenAI API key | empty |
     /// | `AIAPP_OPENAI_MODEL` | OpenAI model name | `gpt-4o-mini` |
-    /// | `AIAPP_PRO_URL` | Closed-source Pro generation service URL | `http://127.0.0.1:8090` |
-    /// | `AIAPP_PRO_API_KEY` | Pro service API key (optional) | empty |
-    /// | `AIAPP_PRO_REPAIR` | Pro self-healing retry rounds | `2` |
+    /// | `AIAPP_PRO_URL` | Subscription generation service URL | `http://127.0.0.1:8090` |
+    /// | `AIAPP_PRO_API_KEY` | Subscription service API key (optional) | empty |
+    /// | `AIAPP_PRO_REPAIR` | Subscription self-healing retry rounds | `2` |
     pub fn from_env() -> Self {
         let backend = match env::var("AIAPP_BACKEND").as_deref() {
             Ok("openai") | Ok("openai-compatible") => Backend::OpenAi,

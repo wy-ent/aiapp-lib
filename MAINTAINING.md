@@ -6,7 +6,7 @@
 
 开源核心：应用包格式、校验器、渲染引擎、宿主桥接、打包工具、CLI，以及生成器契约。
 
-闭源 Pro（真实生成、运营后台、商业化）在独立私有仓 `aiapp-pro`，不要合并进来。
+订阅版（真实生成、运营后台、商业化）在独立私有仓，不要合并进来。
 
 ## 2. 环境
 
@@ -87,7 +87,7 @@ python3 scripts/check-licenses.py
 
 The open-source core: package format, validator, render engine, host bridge, packaging tools, CLI, and the generation contract.
 
-The closed-source Pro service (real generation, admin console, billing) lives in the private `aiapp-pro` repo. Do not merge it here.
+The subscription edition (real generation, admin console, billing) lives in a separate private repo. Do not merge it here.
 
 ## 2. Requirements
 

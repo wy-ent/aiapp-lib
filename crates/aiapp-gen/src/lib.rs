@@ -1,12 +1,12 @@
 //! aiapp-gen: generation **contract** + local dev mock (open-source side).
 //!
 //! What lives here:
-//! - the [`pro_client`] HTTP client for the closed-source Pro generation service;
+//! - the [`pro_client`] HTTP client for the subscription generation service;
 //! - `templates` / `mock`: offline samples used only as a development fallback;
 //! - project scaffolding utilities (`slugify`, `write_project`).
 //!
 //! What does **not** live here: the prompt DNA, the multi-agent orchestration and the repair
-//! loop. Those are part of the closed-source `aiapp-pro` repository.
+//! loop. Those are part of the private subscription repository.
 
 pub mod config;
 pub mod manifest;

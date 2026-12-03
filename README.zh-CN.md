@@ -12,7 +12,7 @@ aiapp 生态的核心库工作空间 — 以独立 crate 形式发布到 crates.
 
 | Crate | crates.io | 说明 |
 |-------|-----------|------|
-| `aiapp-gen` | — | 生成契约 + Pro 服务客户端 + 本地模板 mock（提示词/编排/修复在闭源 Pro） |
+| `aiapp-gen` | — | 生成契约 + 订阅服务客户端 + 本地模板 mock（提示词/编排/修复在订阅版） |
 | `aiapp-build` | — | MoonBit 构建工具链：将 MoonBit 源码编译为 WASM 字节码 |
 | `aiapp-format` | — | `.aiapp` 包格式定义：清单文件、WIT 契约、校验 |
 | `aiapp-pack` | — | 应用打包器：生成 Tauri、Capacitor 及独立应用项目 |

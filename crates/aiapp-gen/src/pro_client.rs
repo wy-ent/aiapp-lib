@@ -1,7 +1,7 @@
-//! Pro generation service client (open-source side).
+//! Subscription generation service client (open-source side).
 //!
 //! The real generator — prompt DNA, orchestration, repair loop — lives in the closed-source
-//! `aiapp-pro` service. This module only speaks its HTTP contract and carries **no prompt**.
+//! subscription service. This module only speaks its HTTP contract and carries **no prompt**.
 //!
 //! Contract: `POST {AIAPP_PRO_URL}/v1/generate`
 //!   request : { description, template, repair }
@@ -10,11 +10,11 @@
 use crate::config::{Backend, GenConfig};
 use crate::GenError;
 
-/// Prompt version is owned by the Pro service; the open repo embeds none.
+/// Prompt version is owned by the subscription service; the open repo embeds none.
 pub const SYSTEM_PROMPT_VERSION: &str = "pro";
 
 /// The open-source repo ships no prompt. Admin UIs should read the active prompt from the
-/// Pro service or keep their own copy in the database.
+/// subscription service or keep their own copy in the database.
 pub fn default_system_prompt() -> &'static str {
     ""
 }
@@ -68,12 +68,12 @@ fn balanced(s: &str, open: char, close: char) -> bool {
     depth == 0
 }
 
-/// Generate with the Pro service (repair rounds are executed inside the service).
+/// Generate with the subscription service (repair rounds are executed inside the service).
 pub fn generate(desc: &str, config: &GenConfig) -> Result<String, GenError> {
     generate_with_repair(desc, config, "", config.pro_repair)
 }
 
-/// Kept for API compatibility: the prompt is owned by the Pro service, so `_prompt` is ignored.
+/// Kept for API compatibility: the prompt is owned by the subscription service, so `_prompt` is ignored.
 pub fn generate_with_prompt(
     desc: &str,
     config: &GenConfig,
@@ -82,7 +82,7 @@ pub fn generate_with_prompt(
     generate_with_repair(desc, config, _prompt, config.pro_repair)
 }
 
-/// Call the Pro service. The open side performs a single round-trip; the service owns self-healing.
+/// Call the subscription service. The open side performs a single round-trip; the service owns self-healing.
 pub fn generate_with_repair(
     desc: &str,
     config: &GenConfig,
@@ -93,7 +93,7 @@ pub fn generate_with_repair(
         Backend::Pro => call_pro(desc, config, repair),
         Backend::OpenAi => Err(GenError::Backend(
             "openai",
-            "Direct OpenAI generation has moved to the closed-source Pro service; set AIAPP_BACKEND=pro.".into(),
+            "Direct OpenAI generation has moved to the subscription service; set AIAPP_BACKEND=pro.".into(),
         )),
         Backend::Mock => Err(GenError::Backend(
             "mock",
