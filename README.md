@@ -58,4 +58,4 @@ aiapp-engine = { version = "0.1.0", features = ["wasmtime"] }
 
 ## License
 
-Apache-2.0
+Apache-2.0. Copyright (c) 2026 成都无影网络有限公司. See `LICENSE` and `NOTICE`.
