@@ -4,6 +4,8 @@
 
 # aiapp-lib
 
+> New contributors: start with [MAINTAINING.md](MAINTAINING.md) and [CONTRIBUTING.md](CONTRIBUTING.md).
+
 Core library workspace for the aiapp ecosystem — published to crates.io as individual crates.
 
 ## Crates

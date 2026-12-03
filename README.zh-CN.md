@@ -4,6 +4,8 @@
 
 # aiapp-lib
 
+> 新贡献者先读 [MAINTAINING.md](MAINTAINING.md) 和 [CONTRIBUTING.md](CONTRIBUTING.md)。
+
 aiapp 生态的核心库工作空间 — 以独立 crate 形式发布到 crates.io。
 
 ## Crate 清单
